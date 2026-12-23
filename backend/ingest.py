@@ -117,6 +117,21 @@ def _page_offset(pages: list[list[str]]) -> int | None:
     return offset if count >= 3 else None
 
 
+def _printed_pages(pages: list[list[str]], offset: int | None) -> list[int]:
+    """Printed number of every page. PDFs can repeat or drop a page, so the offset may drift."""
+    if offset is None:
+        return [index + 1 for index in range(len(pages))]
+    printed = []
+    for index, lines in enumerate(pages):
+        heads = (RUNNING_HEAD.match(line) for line in lines)
+        numbers = [int(m[1] or m[2]) for m in heads if m]
+        near = [n for n in numbers if abs(index - offset - n) <= 2]
+        if near:
+            offset = index - near[0]
+        printed.append(index - offset)
+    return printed
+
+
 def _boilerplate(pages: list[list[str]]) -> set[str]:
     if len(pages) < 5:
         return set()
@@ -160,12 +175,13 @@ def parse_pdf(data: bytes, name: str) -> ParsedDocument:
     if offset is None:
         toc = {}
     noise = _boilerplate(pages)
+    printed_pages = _printed_pages(pages, offset)
 
     # Walk line by line, opening a new section at each numbered heading.
     sections: list[dict] = []
     chapter = None
     for index, lines in enumerate(pages):
-        printed = index - offset if offset is not None else index + 1
+        printed = printed_pages[index]
         if toc:
             current = max((n for n, (_, first) in toc.items() if first <= printed), default=None)
             if current is None or (end and printed >= end):
@@ -235,13 +251,21 @@ def _chunk(parsed: ParsedDocument, sections: list[dict]) -> None:
                 continue
             begin = piece.metadata["start_index"]
             _, pdf_page, printed = [s for s in starts if s[0] <= begin][-1]
+            finish = begin + len(piece.page_content)
+            # Where later pages start inside this passage, so a quote can be cited exactly.
+            breaks = sorted({
+                page: offset - begin for offset, _, page in reversed(starts)
+                if begin < offset < finish and page != printed
+            }.items())
             parent_id = f"{parsed.doc_id}-{len(parsed.parents)}"
             metadata = {
                 "parent_id": parent_id, "doc_id": parsed.doc_id, "source": parsed.name,
                 "chapter": chapter, "chapter_title": chapter_title,
                 "section": section["title"], "page": printed, "pdf_page": pdf_page,
             }
-            parsed.parents.append(Document(piece.page_content.strip(), metadata=metadata))
+            parsed.parents.append(
+                Document(piece.page_content, metadata={**metadata, "page_breaks": breaks})
+            )
             for n, child in enumerate(child_splitter.split_text(piece.page_content)):
                 # Contextual header: the chunk still says what it is about on its own.
                 parsed.children.append(Document(

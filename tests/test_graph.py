@@ -1,6 +1,8 @@
 import pytest
 
-from backend.graph import QuizPipeline, same_answer, structural_problem
+from langchain_core.documents import Document
+
+from backend.graph import QuizPipeline, quote_page, same_answer, structural_problem
 from backend.models import QuizRequest
 from tests.conftest import ScriptedLLM, draft
 
@@ -58,6 +60,13 @@ def test_malformed_or_ungrounded_drafts_are_caught(library, change):
     passages = {"S1": list(library.parents.values())[1]}
     assert structural_problem(draft(), passages) is None
     assert structural_problem(draft(**change), passages)
+
+
+def test_quote_is_cited_on_its_own_page():
+    text = "The first page ends here. The second page says water boils."
+    passage = Document(text, metadata={"page": 8, "page_breaks": [[9, 26]]})
+    assert quote_page("The first page ends here.", passage) == 8
+    assert quote_page("The second page says water boils.", passage) == 9
 
 
 def test_same_answer_forgives_spelling_not_meaning():

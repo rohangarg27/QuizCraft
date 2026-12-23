@@ -285,6 +285,21 @@ def same_choice(draft: DraftQuestion, answer: str) -> bool:
     return draft.answer.strip().lower() == answer.strip().lower()
 
 
+def quote_page(quote: str, passage: Document) -> int:
+    """The page a quote is on; a passage can run over a page break."""
+    page = passage.metadata["page"]
+    body = passage.page_content.lower()
+    words = quote.lower().split()
+    position = next(
+        (at for i in range(max(1, len(words) - 3))
+         if (at := body.find(" ".join(words[i : i + 4]))) >= 0), 0,
+    )
+    for number, offset in passage.metadata.get("page_breaks", []):
+        if position >= offset:
+            page = number
+    return page
+
+
 def _finish(draft: DraftQuestion, passage: Document) -> Question:
     options, answer = [o.strip() for o in draft.options], draft.answer.strip()
     if draft.type == "mcq":
@@ -300,6 +315,6 @@ def _finish(draft: DraftQuestion, passage: Document) -> Question:
         explanation=draft.explanation.strip(),
         source=Source(
             document=meta["source"], chapter=meta["chapter_title"], section=meta["section"],
-            page=meta["page"], quote=draft.quote.strip(),
+            page=quote_page(draft.quote, passage), quote=draft.quote.strip(),
         ),
     )

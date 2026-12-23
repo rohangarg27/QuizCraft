@@ -32,14 +32,22 @@ def test_unusable_files_give_a_clear_error(data):
         parse_pdf(data, "bad.pdf")
 
 
+def book(printed_numbers):
+    contents = [(60, 700 - 12 * i, f"Chapter {i + 1} TOPIC {name} {i * 3 + 1}")
+                for i, name in enumerate(["ONE", "TWO", "THREE"])]
+    pages = [contents]
+    for i, number in enumerate(printed_numbers):
+        body = f"Fact{i} explains how gravity pulls object{i} towards planet{i} with force{i}. " * 2
+        pages.append([*lines_of(body), (60, 300, f"GRAVITATION {number}")])
+    return parse_pdf(make_pdf(pages), "book.pdf")
+
+
 def test_running_head_is_dropped_wherever_it_lands_in_the_text():
-    body = "Gravity pulls every object towards the centre of the earth with a force. " * 2
-    pages = [
-        make_line_page(body, f"GRAVITATION {n}") for n in range(1, 6)
-    ]
-    parsed = parse_pdf(make_pdf(pages), "x.pdf")
-    assert "GRAVITATION" not in " ".join(p.page_content for p in parsed.parents)
+    assert "GRAVITATION" not in " ".join(p.page_content for p in book(range(1, 9)).parents)
 
 
-def make_line_page(body, head):
-    return [*lines_of(body), (60, 300, head)]
+def test_page_numbers_survive_a_duplicated_page():
+    parsed = book([1, 2, 3, 4, 4, 5, 6, 7])
+    starts = [(p.metadata["page"], p.metadata["pdf_page"]) for p in parsed.parents]
+    assert starts == [(1, 2), (4, 5), (7, 9)]
+    assert parsed.parents[0].metadata["chapter_title"] == "Topic One"
