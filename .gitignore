@@ -50,3 +50,6 @@ Thumbs.db
 # --- Other ---
 *.bak
 *.swp
+
+# Streamlit secrets
+.streamlit/secrets.toml
