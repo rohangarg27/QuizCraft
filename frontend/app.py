@@ -125,6 +125,8 @@ if submitted:
                 st.error("Gemini rejected the API key. Check it and try again.")
             elif "429" in text or "quota" in text or "exhausted" in text:
                 st.error("The Gemini free quota is used up for now. Wait a minute and try again.")
+            elif "503" in text or "unavailable" in text or "timed out" in text:
+                st.error("Gemini is overloaded right now. Try again in a minute.")
             else:
                 st.error("The quiz could not be created. Try again in a moment.")
 

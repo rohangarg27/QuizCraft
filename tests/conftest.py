@@ -101,7 +101,7 @@ class ScriptedLLM:
         }
         self.calls = []
 
-    def structured(self, schema):
+    def structured(self, schema, light=False):
         def reply(prompt):
             self.calls.append((schema.__name__, prompt.to_string()))
             queue = self.replies[schema]

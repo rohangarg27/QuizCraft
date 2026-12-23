@@ -1,30 +1,72 @@
 """Gemini client and prompts."""
+import logging
+import re
+import time
+
 from langchain_core.prompts import ChatPromptTemplate
+from langchain_core.runnables import RunnableLambda
 from langchain_google_genai import ChatGoogleGenerativeAI
 
 from backend import config
+
+log = logging.getLogger(__name__)
 
 
 class MissingKeyError(RuntimeError):
     pass
 
 
-class GeminiLLM:
-    """Structured output from Gemini, retrying on a lighter model if the first one fails."""
+TEMPORARY = re.compile(r"\b(429|500|502|503|504)\b|time[d ]*out|unavailable|overloaded", re.I)
+BACKOFF_SECONDS = (2, 5, 10)
 
+
+class FailoverLLM:
+    """Structured output from a main (writing) and a light (searching, checking) model.
+
+    Each covers for the other. If the main model fails it is skipped for the rest of the quiz,
+    so an overload costs one wait and not one per step. If both fail for a temporary reason,
+    the light model is retried after short pauses.
+    """
+
+    def __init__(self, main, light):
+        self.main, self.light = main, light
+        self._main_down = False
+
+    def structured(self, schema, light: bool = False):
+        order = [self.light, self.main] if light else [self.main, self.light]
+
+        def call(prompt):
+            error = None
+            usable = [m for m in order if m is self.light or not self._main_down]
+            plan = [(0, m) for m in usable] + [(pause, self.light) for pause in BACKOFF_SECONDS]
+            for attempt, (pause, model) in enumerate(plan):
+                if attempt >= len(usable) and not TEMPORARY.search(str(error)):
+                    break
+                time.sleep(pause)
+                try:
+                    result = model.with_structured_output(schema).invoke(prompt)
+                    if result is not None:
+                        return result
+                    error = RuntimeError("The model returned no usable output.")
+                except Exception as exc:
+                    error = exc
+                log.warning("Model call failed: %s", str(error)[:200])
+                if model is self.main:
+                    self._main_down = True
+            raise error
+
+        return RunnableLambda(call)
+
+
+class GeminiLLM(FailoverLLM):
     def __init__(self, api_key: str | None = None):
         key = api_key or config.google_api_key()
         if not key:
             raise MissingKeyError("Set GOOGLE_API_KEY (free at https://aistudio.google.com/apikey).")
-        names = dict.fromkeys([config.GEMINI_MODEL, config.GEMINI_FALLBACK_MODEL])
-        self._models = [
-            ChatGoogleGenerativeAI(model=name, api_key=key, max_retries=2, timeout=90)
-            for name in names
-        ]
-
-    def structured(self, schema):
-        first, *rest = [m.with_structured_output(schema) for m in self._models]
-        return first.with_fallbacks(rest) if rest else first
+        super().__init__(*(
+            ChatGoogleGenerativeAI(model=name, api_key=key, max_retries=1, timeout=30)
+            for name in (config.GEMINI_MODEL, config.GEMINI_LIGHT_MODEL)
+        ))
 
 
 DATA_RULE = (

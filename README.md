@@ -34,14 +34,22 @@ topic ─► route ─► expand query ─► hybrid search ─► rerank ─►
 | Verify | Checks each quote against the page, then a second model call solves the question without seeing the key. Mismatches are thrown away and rewritten | `backend/graph.py` |
 
 The flow is a LangGraph state machine. Search runs locally; only the writing and checking steps use
-Gemini, about four calls per quiz.
+Gemini, about four calls per quiz. If the main model is overloaded, a lighter one takes over.
 
 ## Retrieval benchmark
 
 38 student-style questions about the science book (`eval/golden.json`). A hit means the passage with
 the answer was returned.
 
-_Being measured._
+| Set-up | Right passage first | In top 3 | In top 6 |
+|---|---|---|---|
+| Original: 500-word chunks, embeddings only | 55% | 68% | 79% |
+| New chunks, embeddings only | 79% | 89% | 97% |
+| New chunks, hybrid | 82% | 89% | 100% |
+| **New chunks, hybrid and reranker** | **82%** | **97%** | **100%** |
+
+The new top 3 is also half as long: about 710 words, down from 1,490. The questions were written
+while building this, so treat the scores as a guide and not as an independent test.
 
 Run it yourself, with no API key: `python -m eval.retrieval_eval`
 

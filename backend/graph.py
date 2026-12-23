@@ -98,10 +98,8 @@ class QuizPipeline:
         self.graph = self._build()
 
     def _ask(self, prompt, schema, **values):
-        result = (prompt | self.llm.structured(schema)).invoke(values)
-        if result is None:
-            raise RuntimeError("The model returned no usable output.")
-        return result
+        light = schema is not DraftQuiz  # only the writing step needs the stronger model
+        return (prompt | self.llm.structured(schema, light=light)).invoke(values)
 
     def _build(self):
         graph = StateGraph(State)
